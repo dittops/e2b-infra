@@ -1,3 +1,5 @@
 bin
 .env
 .shared
+.db/
+.clickhouse/

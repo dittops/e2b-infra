@@ -4,3 +4,6 @@ mkfcenv.tar.gz
 /.clickhouse
 /.db
 /.shared
+.shared/
+.db/
+.clickhouse/

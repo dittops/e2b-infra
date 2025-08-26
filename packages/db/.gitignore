@@ -1,0 +1,4 @@
+# Docker build dependencies
+.shared/
+.db/
+.clickhouse/

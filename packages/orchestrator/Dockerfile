@@ -8,15 +8,16 @@ RUN go mod download
 
 COPY .shared/pkg pkg
 
-WORKDIR /build/clickhouse
+WORKDIR /build/db
 
-COPY .clickhouse/go.mod .clickhouse/go.sum ./
+COPY .db/go.mod .db/go.sum ./
 RUN go mod download
 
-COPY .clickhouse/pkg pkg
+COPY .db .
 
 WORKDIR /build/orchestrator
-
+COPY .clickhouse .clickhouse
+COPY .shared .shared
 COPY go.mod go.sum ./
 RUN go mod download
 

@@ -5,3 +5,6 @@ debug/.env
 dist
 envd-env/
 envd-env.tar.gz
+.shared/
+.db/
+.clickhouse/

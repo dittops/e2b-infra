@@ -1,2 +1,4 @@
 local/config.xml
-local/users.xml
+local/users.xml.shared/
+.db/
+.clickhouse/

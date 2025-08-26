@@ -1,0 +1,211 @@
+# E2B Infrastructure Makefile
+.PHONY: help build push deploy clean test dev k3s-setup docker-build docker-compose
+
+# Variables
+REGISTRY ?= localhost:5000
+TAG ?= latest
+ENVIRONMENT ?= dev
+TERRAFORM_VARS ?= k3s.tfvars
+
+# Colors for output
+RED := \033[0;31m
+GREEN := \033[0;32m
+YELLOW := \033[1;33m
+BLUE := \033[0;34m
+NC := \033[0m # No Color
+
+## Help
+help: ## Show this help message
+	@echo '$(GREEN)E2B Infrastructure Management$(NC)'
+	@echo ''
+	@echo 'Usage:'
+	@echo '  $(YELLOW)make$(NC) $(GREEN)<target>$(NC)'
+	@echo ''
+	@echo 'Targets:'
+	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  $(YELLOW)%-20s$(NC) %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@echo ''
+	@echo 'Variables:'
+	@echo '  $(BLUE)REGISTRY$(NC)      Docker registry (default: localhost:5000)'
+	@echo '  $(BLUE)TAG$(NC)           Image tag (default: latest)'
+	@echo '  $(BLUE)ENVIRONMENT$(NC)   Environment (default: dev)'
+
+## Development
+dev: docker-compose ## Start local development environment with Docker Compose
+	@echo "$(GREEN)Starting development environment...$(NC)"
+
+docker-compose: prepare-contexts ## Start services with Docker Compose
+	@echo "$(YELLOW)Starting Docker Compose services...$(NC)"
+	docker-compose up -d
+	@echo "$(GREEN)Services started. Access:$(NC)"
+	@echo "  API: http://localhost:3000"
+	@echo "  Orchestrator gRPC: localhost:5000"
+	@echo "  Redis: localhost:6379"
+	@echo "  PostgreSQL: localhost:5432"
+	@echo "  ClickHouse: http://localhost:8123"
+	@echo "$(YELLOW)View logs: docker-compose logs -f$(NC)"
+
+docker-compose-down: ## Stop Docker Compose services
+	@echo "$(YELLOW)Stopping Docker Compose services...$(NC)"
+	docker-compose down
+
+docker-compose-clean: ## Stop and remove all Docker Compose resources
+	@echo "$(RED)Removing all Docker Compose resources...$(NC)"
+	docker-compose down -v --remove-orphans
+
+## Docker Build
+prepare-contexts: ## Prepare Docker build contexts
+	@echo "$(YELLOW)Preparing Docker build contexts...$(NC)"
+	@chmod +x scripts/prepare-docker-contexts.sh
+	@./scripts/prepare-docker-contexts.sh
+
+docker-build: prepare-contexts ## Build all Docker images
+	@echo "$(YELLOW)Building Docker images...$(NC)"
+	@chmod +x scripts/build-docker-images.sh
+	@./scripts/build-docker-images.sh --registry $(REGISTRY) --tag $(TAG)
+
+docker-build-api: ## Build API Docker image
+	@echo "$(YELLOW)Building API image...$(NC)"
+	@./scripts/build-docker-images.sh --registry $(REGISTRY) --tag $(TAG) api
+
+docker-build-orchestrator: ## Build Orchestrator Docker image
+	@echo "$(YELLOW)Building Orchestrator image...$(NC)"
+	@./scripts/build-docker-images.sh --registry $(REGISTRY) --tag $(TAG) orchestrator
+
+docker-push: ## Push Docker images to registry
+	@echo "$(YELLOW)Building and pushing Docker images...$(NC)"
+	@./scripts/build-docker-images.sh --registry $(REGISTRY) --tag $(TAG) --push
+
+docker-registry: ## Start local Docker registry
+	@echo "$(YELLOW)Starting local Docker registry...$(NC)"
+	@docker run -d -p 5000:5000 --restart=always --name registry registry:2 || echo "Registry already running"
+	@echo "$(GREEN)Registry available at localhost:5000$(NC)"
+
+## K3s Setup
+k3s-setup: ## Install K3s cluster
+	@echo "$(YELLOW)Setting up K3s cluster...$(NC)"
+	@chmod +x scripts/setup-k3s.sh
+	@sudo ./scripts/setup-k3s.sh server
+	@echo "$(GREEN)K3s cluster installed$(NC)"
+
+k3s-uninstall: ## Uninstall K3s cluster
+	@echo "$(RED)Uninstalling K3s...$(NC)"
+	@sudo /usr/local/bin/k3s-uninstall.sh || echo "K3s not installed"
+
+k3s-status: ## Check K3s cluster status
+	@echo "$(YELLOW)K3s Cluster Status:$(NC)"
+	@kubectl get nodes
+	@echo ""
+	@kubectl get pods --all-namespaces
+
+## Terraform
+terraform-init: ## Initialize Terraform
+	@echo "$(YELLOW)Initializing Terraform...$(NC)"
+	terraform init
+
+terraform-plan: ## Plan Terraform deployment
+	@echo "$(YELLOW)Planning Terraform deployment...$(NC)"
+	terraform plan -var-file=$(TERRAFORM_VARS)
+
+terraform-apply: ## Apply Terraform configuration
+	@echo "$(GREEN)Applying Terraform configuration...$(NC)"
+	terraform apply -var-file=$(TERRAFORM_VARS)
+
+terraform-destroy: ## Destroy Terraform resources
+	@echo "$(RED)Destroying Terraform resources...$(NC)"
+	terraform destroy -var-file=$(TERRAFORM_VARS)
+
+terraform-validate: ## Validate Terraform configuration
+	@echo "$(YELLOW)Validating Terraform configuration...$(NC)"
+	terraform fmt -check
+	terraform validate
+
+## Deployment
+deploy-local: docker-registry docker-build k3s-setup terraform-apply ## Full local deployment
+	@echo "$(GREEN)Local deployment complete!$(NC)"
+
+deploy-k3s: terraform-apply ## Deploy to existing K3s cluster
+	@echo "$(GREEN)Deployed to K3s cluster$(NC)"
+
+update-images: docker-build ## Rebuild and update running services
+	@echo "$(YELLOW)Updating services with new images...$(NC)"
+	@kubectl rollout restart deployment -n e2b-infra
+	@kubectl rollout restart statefulset -n e2b-infra
+
+## Testing
+test-api: ## Test API endpoints
+	@echo "$(YELLOW)Testing API endpoints...$(NC)"
+	@curl -f http://localhost:3000/health || echo "API not accessible"
+
+test-connectivity: ## Test service connectivity
+	@echo "$(YELLOW)Testing service connectivity...$(NC)"
+	@kubectl run -it --rm debug --image=busybox --restart=Never -n e2b-infra -- sh -c \
+		"nslookup e2b-api && wget -O- http://e2b-api:3000/health"
+
+logs-api: ## Show API logs
+	@kubectl logs -n e2b-infra -l app=api --tail=100 -f
+
+logs-orchestrator: ## Show Orchestrator logs
+	@kubectl logs -n e2b-infra -l app=orchestrator --tail=100 -f
+
+## Database
+db-migrate: ## Run database migrations
+	@echo "$(YELLOW)Running database migrations...$(NC)"
+	@docker-compose run --rm db-migrate
+
+db-shell: ## Connect to PostgreSQL shell
+	@docker-compose exec postgres psql -U e2b -d e2b
+
+clickhouse-shell: ## Connect to ClickHouse shell
+	@docker-compose exec clickhouse clickhouse-client
+
+redis-cli: ## Connect to Redis CLI
+	@docker-compose exec redis redis-cli
+
+## Monitoring
+monitoring-up: ## Start monitoring stack (Prometheus, Grafana, Loki)
+	@echo "$(YELLOW)Starting monitoring stack...$(NC)"
+	@docker-compose --profile monitoring up -d
+	@echo "$(GREEN)Monitoring started:$(NC)"
+	@echo "  Grafana: http://localhost:3030 (admin/admin)"
+	@echo "  Prometheus: http://localhost:9091"
+	@echo "  Loki: http://localhost:3100"
+
+monitoring-down: ## Stop monitoring stack
+	@docker-compose --profile monitoring down
+
+port-forward-grafana: ## Port forward Grafana from K3s
+	@echo "$(YELLOW)Port forwarding Grafana...$(NC)"
+	@kubectl port-forward -n e2b-infra-monitoring svc/prometheus-grafana 3030:80 &
+	@echo "$(GREEN)Grafana available at http://localhost:3030$(NC)"
+
+## Cleanup
+clean: docker-compose-clean ## Clean all local resources
+	@echo "$(YELLOW)Cleaning build artifacts...$(NC)"
+	@rm -rf .build/
+	@echo "$(GREEN)Cleanup complete$(NC)"
+
+clean-all: clean terraform-destroy k3s-uninstall ## Clean everything including K3s
+	@echo "$(RED)All resources cleaned$(NC)"
+
+## Utilities
+shell-api: ## Get shell in API container
+	@kubectl exec -it -n e2b-infra deployment/e2b-api -- /bin/sh
+
+shell-orchestrator: ## Get shell in Orchestrator container
+	@kubectl exec -it -n e2b-infra statefulset/e2b-orchestrator -- /bin/sh
+
+config-view: ## View current configuration
+	@echo "$(BLUE)Current Configuration:$(NC)"
+	@cat $(TERRAFORM_VARS)
+
+generate-config: ## Generate example configuration
+	@cp k3s.tfvars.example $(TERRAFORM_VARS)
+	@echo "$(GREEN)Configuration generated at $(TERRAFORM_VARS)$(NC)"
+	@echo "$(YELLOW)Edit the file to customize your deployment$(NC)"
+
+validate: terraform-validate ## Validate all configurations
+	@echo "$(YELLOW)Validating Docker Compose...$(NC)"
+	@docker-compose config > /dev/null
+	@echo "$(GREEN)All validations passed$(NC)"
+
+.DEFAULT_GOAL := help

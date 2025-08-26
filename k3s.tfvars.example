@@ -1,0 +1,117 @@
+# K3s Cluster Configuration
+kubeconfig_path    = "~/.kube/config"
+kubeconfig_context = "default"
+
+# Environment Configuration
+namespace   = "e2b-infra"
+environment = "dev"
+cluster_name = "e2b-k3s"
+region      = "local"
+prefix      = "e2b-"
+
+# Labels for all resources
+labels = {
+  "managed-by" = "terraform"
+  "project"    = "e2b-infra"
+  "environment" = "dev"
+  "cluster"    = "k3s"
+}
+
+# API Service Configuration
+api_replicas = 2
+api_resources = {
+  requests = {
+    memory = "512Mi"
+    cpu    = "500m"
+  }
+  limits = {
+    memory = "1Gi"
+    cpu    = "1000m"
+  }
+}
+
+# Build Service Configuration
+build_replicas = 2
+build_resources = {
+  requests = {
+    memory = "2Gi"
+    cpu    = "1000m"
+  }
+  limits = {
+    memory = "4Gi"
+    cpu    = "2000m"
+  }
+}
+
+# Orchestrator Configuration
+orchestrator_replicas = 1
+orchestrator_resources = {
+  requests = {
+    memory = "1Gi"
+    cpu    = "1000m"
+  }
+  limits = {
+    memory = "2Gi"
+    cpu    = "2000m"
+  }
+}
+
+# ClickHouse Configuration
+clickhouse_enabled = true
+clickhouse_replicas = 1
+clickhouse_storage_size = "50Gi"
+clickhouse_resources = {
+  requests = {
+    memory = "2Gi"
+    cpu    = "1000m"
+  }
+  limits = {
+    memory = "4Gi"
+    cpu    = "2000m"
+  }
+}
+
+# Redis Configuration
+redis_enabled = true
+redis_replicas = 1
+redis_storage_size = "10Gi"
+redis_resources = {
+  requests = {
+    memory = "256Mi"
+    cpu    = "250m"
+  }
+  limits = {
+    memory = "512Mi"
+    cpu    = "500m"
+  }
+}
+
+# Storage Configuration
+storage_class = "local-path"
+nfs_enabled = false
+nfs_storage_size = "100Gi"
+
+# Monitoring Configuration
+monitoring_enabled = true
+loki_enabled = true
+loki_storage_size = "20Gi"
+
+# Ingress Configuration
+ingress_enabled = true
+ingress_class = "traefik"
+domain = "e2b.local"
+tls_enabled = false
+
+# Image Configuration
+image_registry = "docker.io"
+image_pull_policy = "IfNotPresent"
+image_pull_secrets = []
+
+# Node Configuration (optional - leave empty for default scheduling)
+node_selector = {}
+tolerations = []
+
+# Backup Configuration
+backup_enabled = false
+backup_schedule = "0 2 * * *"
+backup_retention_days = 7

@@ -1,0 +1,314 @@
+version: '3.8'
+
+services:
+  # Docker Registry for local development
+  registry:
+    image: registry:2
+    container_name: e2b-registry
+    restart: always
+    ports:
+      - "5000:5000"
+    volumes:
+      - registry-data:/var/lib/registry
+    networks:
+      - e2b-network
+
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: e2b-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: e2b
+      POSTGRES_USER: e2b
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-e2b_dev_password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./packages/db/migrations:/docker-entrypoint-initdb.d:ro
+    networks:
+      - e2b-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U e2b"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: e2b-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - e2b-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ClickHouse Analytics Database
+  clickhouse:
+    build:
+      context: ./packages/clickhouse
+      dockerfile: Dockerfile
+    container_name: e2b-clickhouse
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: e2b
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-clickhouse_dev_password}
+    ports:
+      - "8123:8123"  # HTTP interface
+      - "9000:9000"  # Native protocol
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./packages/clickhouse/migrations:/docker-entrypoint-initdb.d:ro
+    networks:
+      - e2b-network
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--query", "SELECT 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # API Service
+  api:
+    build:
+      context: ./packages/api
+      dockerfile: Dockerfile
+    image: localhost:5000/e2b/api:latest
+    container_name: e2b-api
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: development
+      DATABASE_URL: postgres://e2b:${DB_PASSWORD:-e2b_dev_password}@postgres:5432/e2b
+      REDIS_URL: redis://redis:6379
+      CLICKHOUSE_URL: clickhouse://default:${CLICKHOUSE_PASSWORD:-clickhouse_dev_password}@clickhouse:9000/e2b
+      PORT: 3000
+      GRPC_PORT: 3001
+    ports:
+      - "3000:3000"  # REST API
+      - "3001:3001"  # gRPC
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    networks:
+      - e2b-network
+    volumes:
+      - ./packages/api:/app:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Orchestrator Service
+  # orchestrator:
+  #   build:
+  #     context: ./packages/orchestrator
+  #     dockerfile: Dockerfile
+  #   image: localhost:5000/e2b/orchestrator:latest
+  #   container_name: e2b-orchestrator
+  #   restart: unless-stopped
+  #   environment:
+  #     ENVIRONMENT: development
+  #     REDIS_URL: redis://redis:6379
+  #     GRPC_PORT: 5000
+  #     METRICS_PORT: 9090
+  #     # Disable Firecracker in Docker (requires KVM)
+  #     FIRECRACKER_ENABLED: "false"
+  #     KUBERNETES_MODE: "false"
+  #   ports:
+  #     - "5000:5000"  # gRPC
+  #     - "9090:9090"  # Metrics
+  #   depends_on:
+  #     redis:
+  #       condition: service_healthy
+  #   networks:
+  #     - e2b-network
+  #   volumes:
+  #     - orchestrator-data:/var/lib/orchestrator
+  #     - /var/run/docker.sock:/var/run/docker.sock:ro
+  #   healthcheck:
+  #     test: ["CMD", "grpc_health_probe", "-addr=:5000"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+
+  # Client Proxy Service
+  client-proxy:
+    build:
+      context: ./packages/client-proxy
+      dockerfile: Dockerfile
+    image: localhost:5000/e2b/client-proxy:latest
+    container_name: e2b-client-proxy
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: development
+      REDIS_URL: redis://redis:6379
+      EDGE_API_PORT: 3002
+      PROXY_PORT: 3003
+    ports:
+      - "3002:3002"  # Edge API
+      - "3003:3003"  # Proxy
+    depends_on:
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    networks:
+      - e2b-network
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3002/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Docker Reverse Proxy
+  docker-reverse-proxy:
+    build:
+      context: ./packages/docker-reverse-proxy
+      dockerfile: Dockerfile
+    image: localhost:5000/e2b/docker-reverse-proxy:latest
+    container_name: e2b-docker-reverse-proxy
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: development
+      PROXY_PORT: 8080
+    ports:
+      - "8080:8080"
+    networks:
+      - e2b-network
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Environment Daemon (envd)
+  envd:
+    build:
+      context: ./packages/envd
+      dockerfile: Dockerfile
+    image: localhost:5000/e2b/envd:latest
+    container_name: e2b-envd
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: development
+      API_PORT: 4000
+    ports:
+      - "4000:4000"
+    networks:
+      - e2b-network
+    volumes:
+      - envd-data:/var/lib/envd
+    profiles:
+      - with-envd  # Only run with --profile with-envd
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:4000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Database Migrations
+  db-migrate:
+    build:
+      context: ./packages/db
+      dockerfile: Dockerfile
+    image: localhost:5000/e2b/db:latest
+    container_name: e2b-db-migrate
+    environment:
+      DATABASE_URL: postgres://e2b:${DB_PASSWORD:-e2b_dev_password}@postgres:5432/e2b
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - e2b-network
+    volumes:
+      - ./packages/db/migrations:/app/migrations:ro
+    command: ["up"]
+    restart: "no"
+
+  # Loki for log aggregation (optional)
+  loki:
+    image: grafana/loki:2.9.0
+    container_name: e2b-loki
+    restart: unless-stopped
+    ports:
+      - "3100:3100"
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - loki-data:/loki
+    networks:
+      - e2b-network
+    profiles:
+      - monitoring
+
+  # Prometheus for metrics (optional)
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: e2b-prometheus
+    restart: unless-stopped
+    ports:
+      - "9091:9090"
+    volumes:
+      - ./configs/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+    networks:
+      - e2b-network
+    profiles:
+      - monitoring
+
+  # Grafana for visualization (optional)
+  grafana:
+    image: grafana/grafana:latest
+    container_name: e2b-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_INSTALL_PLUGINS: redis-datasource
+    ports:
+      - "3030:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - loki
+    networks:
+      - e2b-network
+    profiles:
+      - monitoring
+
+networks:
+  e2b-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+
+volumes:
+  registry-data:
+  postgres-data:
+  redis-data:
+  clickhouse-data:
+  orchestrator-data:
+  envd-data:
+  loki-data:
+  prometheus-data:
+  grafana-data:
