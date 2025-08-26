@@ -17,6 +17,7 @@ const (
 	GCPStorageProvider   RegistryProvider = "GCP_ARTIFACTS"
 	AWSStorageProvider   RegistryProvider = "AWS_ECR"
 	LocalStorageProvider RegistryProvider = "Local"
+	MinIOStorageProvider RegistryProvider = "MinIO"
 
 	DefaultRegistryProvider RegistryProvider = GCPStorageProvider
 
@@ -44,6 +45,8 @@ func GetArtifactsRegistryProvider() (ArtifactsRegistry, error) {
 		return NewGCPArtifactsRegistry(setupCtx)
 	case LocalStorageProvider:
 		return NewLocalArtifactsRegistry()
+	case MinIOStorageProvider:
+		return NewMinIOArtifactsRegistry()
 	}
 
 	return nil, fmt.Errorf("unknown artifacts registry provider: %s", provider)

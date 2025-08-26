@@ -20,6 +20,7 @@ const (
 	GCPStorageProvider   Provider = "GCPBucket"
 	AWSStorageProvider   Provider = "AWSBucket"
 	LocalStorageProvider Provider = "Local"
+	MinIOStorageProvider Provider = "MinIO"
 
 	DefaultStorageProvider Provider = GCPStorageProvider
 
@@ -63,6 +64,8 @@ func GetTemplateStorageProvider(ctx context.Context, limiter *limit.Limiter) (St
 		return NewAWSBucketStorageProvider(ctx, bucketName)
 	case GCPStorageProvider:
 		return NewGCPBucketStorageProvider(ctx, bucketName, limiter)
+	case MinIOStorageProvider:
+		return NewMinIOStorageProvider(ctx, bucketName)
 	}
 
 	return nil, fmt.Errorf("unknown storage provider: %s", provider)
@@ -84,6 +87,8 @@ func GetBuildCacheStorageProvider(ctx context.Context, limiter *limit.Limiter) (
 		return NewAWSBucketStorageProvider(ctx, bucketName)
 	case GCPStorageProvider:
 		return NewGCPBucketStorageProvider(ctx, bucketName, limiter)
+	case MinIOStorageProvider:
+		return NewMinIOStorageProvider(ctx, bucketName)
 	}
 
 	return nil, fmt.Errorf("unknown storage provider: %s", provider)

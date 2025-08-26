@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: e2b-system
+  labels:
+    name: e2b-system
+    app: e2b

@@ -278,3 +278,76 @@ fmt:
 lint:
 	@./scripts/golangci-lint-install.sh "2.1.6"
 	go work edit -json | jq -r '.Use[].DiskPath'  | xargs -I{} golangci-lint run {}/... --fix
+
+# K3s/Kubernetes deployment targets
+.PHONY: k3s-namespace
+k3s-namespace:
+	kubectl apply -f kubernetes/namespaces/
+
+.PHONY: k3s-storage
+k3s-storage: k3s-namespace
+	kubectl apply -f kubernetes/storage/
+
+.PHONY: k3s-databases
+k3s-databases: k3s-namespace
+	kubectl apply -f kubernetes/databases/
+
+.PHONY: k3s-services
+k3s-services: k3s-namespace k3s-storage k3s-databases
+	kubectl apply -f kubernetes/services/
+
+.PHONY: k3s-monitoring
+k3s-monitoring: k3s-namespace
+	kubectl apply -f kubernetes/monitoring/
+
+.PHONY: k3s-deploy
+k3s-deploy: k3s-namespace k3s-storage k3s-databases k3s-services k3s-monitoring
+	@ printf "Deploying E2B to K3s cluster\n"
+	@ kubectl get pods -n e2b-system
+
+.PHONY: k3s-delete
+k3s-delete:
+	@ printf "Deleting E2B from K3s cluster\n"
+	kubectl delete -f kubernetes/services/ --ignore-not-found=true
+	kubectl delete -f kubernetes/monitoring/ --ignore-not-found=true
+	kubectl delete -f kubernetes/databases/ --ignore-not-found=true
+	kubectl delete -f kubernetes/storage/ --ignore-not-found=true
+	kubectl delete -f kubernetes/namespaces/ --ignore-not-found=true
+
+.PHONY: k3s-status
+k3s-status:
+	@ printf "E2B K3s deployment status:\n"
+	@ kubectl get pods -n e2b-system
+	@ printf "\nServices:\n"
+	@ kubectl get svc -n e2b-system
+
+.PHONY: k3s-logs
+k3s-logs:
+	@ kubectl logs -n e2b-system -l app=e2b-api --tail=100
+	@ kubectl logs -n e2b-system -l app=e2b-orchestrator --tail=100
+
+.PHONY: k3s-build-images
+k3s-build-images:
+	@ printf "Building Docker images for K3s deployment\n"
+	docker build -t e2b/api:latest packages/api/
+	docker build -t e2b/orchestrator:latest packages/orchestrator/
+	docker build -t e2b/envd:latest packages/envd/
+	docker build -t e2b/client-proxy:latest packages/client-proxy/
+	docker build -t e2b/docker-reverse-proxy:latest packages/docker-reverse-proxy/
+	docker build -t e2b/db-migrator:latest packages/db/
+
+.PHONY: k3s-push-images
+k3s-push-images: k3s-build-images
+	@ printf "Pushing images to registry\n"
+	docker tag e2b/api:latest localhost:5000/e2b/api:latest
+	docker tag e2b/orchestrator:latest localhost:5000/e2b/orchestrator:latest
+	docker tag e2b/envd:latest localhost:5000/e2b/envd:latest
+	docker tag e2b/client-proxy:latest localhost:5000/e2b/client-proxy:latest
+	docker tag e2b/docker-reverse-proxy:latest localhost:5000/e2b/docker-reverse-proxy:latest
+	docker tag e2b/db-migrator:latest localhost:5000/e2b/db-migrator:latest
+	docker push localhost:5000/e2b/api:latest
+	docker push localhost:5000/e2b/orchestrator:latest
+	docker push localhost:5000/e2b/envd:latest
+	docker push localhost:5000/e2b/client-proxy:latest
+	docker push localhost:5000/e2b/docker-reverse-proxy:latest
+	docker push localhost:5000/e2b/db-migrator:latest

@@ -1,0 +1,201 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: orchestrator-config
+  namespace: e2b-system
+data:
+  STORAGE_PROVIDER: "MinIO"
+  MINIO_ENDPOINT: "minio:9000"
+  MINIO_USE_SSL: "false"
+  TEMPLATE_BUCKET_NAME: "e2b-templates"
+  BUILD_CACHE_BUCKET_NAME: "e2b-build-cache"
+  FC_KERNELS_BUCKET_NAME: "e2b-fc-kernels"
+  FC_VERSIONS_BUCKET_NAME: "e2b-fc-versions"
+  ARTIFACTS_REGISTRY_PROVIDER: "MinIO"
+  DOCKER_REGISTRY_URL: "registry:5000"
+  SERVICE_DISCOVERY_TYPE: "kubernetes"
+  K8S_NAMESPACE: "e2b-system"
+  REDIS_URL: "redis:6379"
+  CLICKHOUSE_URL: "clickhouse:8123"
+  OTEL_COLLECTOR_GRPC_ENDPOINT: "otel-collector:4317"
+  OTEL_TRACING_PRINT: "false"
+  ENVIRONMENT: "k3s"
+  ALLOW_SANDBOX_INTERNET: "true"
+  ENVD_TIMEOUT: "30"
+  NFS_SERVER: "nfs-server"
+  NFS_EXPORT_PATH: "/exports/cache"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: orchestrator-secrets
+  namespace: e2b-system
+type: Opaque
+stringData:
+  POSTGRES_CONNECTION_STRING: "postgresql://postgres:postgres@postgres:5432/e2b"
+  MINIO_ACCESS_KEY: "minioadmin"
+  MINIO_SECRET_KEY: "minioadmin"
+  CLICKHOUSE_USERNAME: "default"
+  CLICKHOUSE_PASSWORD: "clickhouse"
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: e2b-orchestrator
+  namespace: e2b-system
+spec:
+  selector:
+    matchLabels:
+      app: e2b-orchestrator
+  template:
+    metadata:
+      labels:
+        app: e2b-orchestrator
+    spec:
+      hostNetwork: true
+      hostPID: true
+      serviceAccountName: e2b-orchestrator
+      containers:
+      - name: orchestrator
+        image: e2b/orchestrator:latest
+        imagePullPolicy: Always
+        securityContext:
+          privileged: true
+          capabilities:
+            add:
+            - ALL
+        ports:
+        - containerPort: 5008
+          name: grpc
+        - containerPort: 8080
+          name: metrics
+        envFrom:
+        - configMapRef:
+            name: orchestrator-config
+        - secretRef:
+            name: orchestrator-secrets
+        env:
+        - name: PORT
+          value: "5008"
+        - name: NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        - name: NODE_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.hostIP
+        volumeMounts:
+        - name: dev-kvm
+          mountPath: /dev/kvm
+        - name: dev-net-tun
+          mountPath: /dev/net/tun
+        - name: cgroup
+          mountPath: /sys/fs/cgroup
+        - name: cache
+          mountPath: /cache
+        - name: tmp
+          mountPath: /tmp
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        resources:
+          requests:
+            memory: "2Gi"
+            cpu: "2"
+          limits:
+            memory: "8Gi"
+            cpu: "4"
+      volumes:
+      - name: dev-kvm
+        hostPath:
+          path: /dev/kvm
+          type: CharDevice
+      - name: dev-net-tun
+        hostPath:
+          path: /dev/net/tun
+          type: CharDevice
+      - name: cgroup
+        hostPath:
+          path: /sys/fs/cgroup
+      - name: cache
+        hostPath:
+          path: /var/cache/e2b
+          type: DirectoryOrCreate
+      - name: tmp
+        hostPath:
+          path: /tmp
+      initContainers:
+      - name: wait-for-postgres
+        image: busybox:latest
+        command: ['sh', '-c', 'until nc -z postgres 5432; do echo waiting for postgres; sleep 2; done']
+      - name: setup-permissions
+        image: busybox:latest
+        securityContext:
+          privileged: true
+        command: ['sh', '-c', 'chmod 666 /dev/kvm || true; chmod 666 /dev/net/tun || true']
+        volumeMounts:
+        - name: dev-kvm
+          mountPath: /dev/kvm
+        - name: dev-net-tun
+          mountPath: /dev/net/tun
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orchestrator
+  namespace: e2b-system
+spec:
+  selector:
+    app: e2b-orchestrator
+  ports:
+  - name: grpc
+    port: 5008
+    targetPort: 5008
+  - name: metrics
+    port: 8080
+    targetPort: 8080
+  type: ClusterIP
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: e2b-orchestrator
+  namespace: e2b-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: e2b-orchestrator
+rules:
+- apiGroups: [""]
+  resources: ["pods", "services", "nodes", "persistentvolumeclaims", "persistentvolumes"]
+  verbs: ["get", "list", "watch", "create", "update", "delete"]
+- apiGroups: [""]
+  resources: ["secrets", "configmaps"]
+  verbs: ["get", "list", "create", "update", "delete"]
+- apiGroups: ["apps"]
+  resources: ["deployments", "daemonsets", "statefulsets"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: e2b-orchestrator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: e2b-orchestrator
+subjects:
+- kind: ServiceAccount
+  name: e2b-orchestrator
+  namespace: e2b-system
