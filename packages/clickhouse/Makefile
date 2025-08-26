@@ -65,3 +65,8 @@ run:
 				-v ./local/users.xml:/etc/clickhouse-server/users.d/users.xml \
 				-v ./local/config.xml:/etc/clickhouse-server/config.d/config.xml \
 				clickhouse/clickhouse-server:25.4.5.24
+
+.PHONY: build-and-upload-azure
+build-and-upload-azure:
+	@docker build --platform linux/amd64 --tag "$(AZURE_REGISTRY_NAME).azurecr.io/e2b-orchestration/clickhouse-migrator" .
+	@docker push "$(AZURE_REGISTRY_NAME).azurecr.io/e2b-orchestration/clickhouse-migrator"

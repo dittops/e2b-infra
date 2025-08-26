@@ -19,6 +19,7 @@ type Provider string
 const (
 	GCPStorageProvider   Provider = "GCPBucket"
 	AWSStorageProvider   Provider = "AWSBucket"
+	AzureStorageProvider Provider = "AzureBlob"
 	LocalStorageProvider Provider = "Local"
 
 	DefaultStorageProvider Provider = GCPStorageProvider
@@ -63,6 +64,8 @@ func GetTemplateStorageProvider(ctx context.Context, limiter *limit.Limiter) (St
 		return NewAWSBucketStorageProvider(ctx, bucketName)
 	case GCPStorageProvider:
 		return NewGCPBucketStorageProvider(ctx, bucketName, limiter)
+	case AzureStorageProvider:
+		return NewAzureBlobStorageProvider(ctx, bucketName)
 	}
 
 	return nil, fmt.Errorf("unknown storage provider: %s", provider)
@@ -84,6 +87,8 @@ func GetBuildCacheStorageProvider(ctx context.Context, limiter *limit.Limiter) (
 		return NewAWSBucketStorageProvider(ctx, bucketName)
 	case GCPStorageProvider:
 		return NewGCPBucketStorageProvider(ctx, bucketName, limiter)
+	case AzureStorageProvider:
+		return NewAzureBlobStorageProvider(ctx, bucketName)
 	}
 
 	return nil, fmt.Errorf("unknown storage provider: %s", provider)

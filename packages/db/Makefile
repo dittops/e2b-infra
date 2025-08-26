@@ -41,3 +41,11 @@ build-and-upload:
 	@cp -r ../shared .shared/
 	@docker build --platform linux/amd64 --tag "$(GCP_REGION)-docker.pkg.dev/$(GCP_PROJECT_ID)/$(IMAGE)" --push .
 	@rm -rf .shared/
+
+.PHONY: build-and-upload-azure
+build-and-upload-azure:
+	@rm -rf .shared/
+	@cp -r ../shared .shared/
+	@docker buildx install
+	@docker build --platform linux/amd64 --tag "$(AZURE_REGISTRY_NAME).azurecr.io/$(IMAGE)" --push .
+	@rm -rf .shared/
