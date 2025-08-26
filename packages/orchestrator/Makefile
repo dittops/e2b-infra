@@ -104,3 +104,36 @@ build-template:
 .PHONY: migrate
 migrate:
 	./upload-envs.sh /mnt/disks/fc-envs/v1 $(TEMPLATE_BUCKET_NAME)
+
+.PHONY: build-and-upload-azure
+build-and-upload-azure: build-and-upload-azure/orchestrator build-and-upload-azure/template-manager
+
+.PHONY: build-and-upload-azure/orchestrator
+build-and-upload-azure/orchestrator:
+	$(eval COMMIT_SHA := $(shell git rev-parse --short HEAD))
+	@rm -rf .shared/ .clickhouse/
+	@cp -r ../shared .shared/
+	@cp -r ../clickhouse .clickhouse/
+	@docker buildx install
+	@docker build --platform linux/amd64 --tag "$(AZURE_REGISTRY_NAME).azurecr.io/e2b-orchestration/orchestrator" --push --build-arg SERVICE=orchestrator --build-arg COMMIT_SHA="$(COMMIT_SHA)" .
+	@rm -rf .shared/ .clickhouse/
+
+.PHONY: build-and-upload-azure/template-manager
+build-and-upload-azure/template-manager:
+	$(eval COMMIT_SHA := $(shell git rev-parse --short HEAD))
+	@rm -rf .shared/ .clickhouse/
+	@cp -r ../shared .shared/
+	@cp -r ../clickhouse .clickhouse/
+	@docker buildx install
+	@docker build --platform linux/amd64 --tag "$(AZURE_REGISTRY_NAME).azurecr.io/e2b-orchestration/template-manager" --push --build-arg SERVICE=template-manager --build-arg COMMIT_SHA="$(COMMIT_SHA)" .
+	@rm -rf .shared/ .clickhouse/
+
+.PHONY: build-and-upload-azure/clean-nfs-cache
+build-and-upload-azure/clean-nfs-cache:
+	$(eval COMMIT_SHA := $(shell git rev-parse --short HEAD))
+	@rm -rf .shared/ .clickhouse/
+	@cp -r ../shared .shared/
+	@cp -r ../clickhouse .clickhouse/
+	@docker buildx install
+	@docker build --platform linux/amd64 --tag "$(AZURE_REGISTRY_NAME).azurecr.io/e2b-orchestration/clean-nfs-cache" --push --build-arg SERVICE=clean-nfs-cache --build-arg COMMIT_SHA="$(COMMIT_SHA)" .
+	@rm -rf .shared/ .clickhouse/

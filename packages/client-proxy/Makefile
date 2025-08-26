@@ -31,3 +31,12 @@ generate:
 .PHONY: test
 test:
 	go test -race -v ./...
+
+.PHONY: build-and-upload-azure
+build-and-upload-azure:
+	$(eval COMMIT_SHA := $(shell git rev-parse --short HEAD))
+	@rm -rf .shared/
+	@cp -r ../shared .shared/
+	@docker buildx install
+	@docker build --platform linux/amd64 --tag "$(AZURE_REGISTRY_NAME).azurecr.io/$(IMAGE)" --push --build-arg COMMIT_SHA="$(COMMIT_SHA)" .
+	@rm -rf .shared/

@@ -67,3 +67,15 @@ build-and-upload:
 .PHONY: test
 test:
 	go test -race -v ./...
+
+.PHONY: build-and-upload-azure
+build-and-upload-azure:
+	$(eval COMMIT_SHA := $(shell git rev-parse --short HEAD))
+	$(eval EXPECTED_MIGRATION_TIMESTAMP := $(expectedMigration))
+	@rm -rf .shared/ .db/ .clickhouse/
+	@cp -r ../shared .shared/
+	@cp -r ../db .db/
+	@cp -r ../clickhouse .clickhouse/
+	@docker buildx install
+	@docker build --platform linux/amd64 --tag "$(AZURE_REGISTRY_NAME).azurecr.io/$(IMAGE)" --push --build-arg COMMIT_SHA="$(COMMIT_SHA)" --build-arg EXPECTED_MIGRATION_TIMESTAMP="$(EXPECTED_MIGRATION_TIMESTAMP)" .
+	@rm -rf .shared/ .db/ .clickhouse/

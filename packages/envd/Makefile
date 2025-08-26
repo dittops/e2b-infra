@@ -45,3 +45,10 @@ generate:
 .PHONY: test
 test:
 	go test -race -v ./...
+
+.PHONY: build-and-upload-azure
+build-and-upload-azure:
+	make build
+	$(eval COMMIT_SHA := $(shell git rev-parse --short HEAD))
+	@docker buildx install
+	@docker build --platform linux/amd64 --tag "$(AZURE_REGISTRY_NAME).azurecr.io/e2b-orchestration/envd" --push --build-arg COMMIT_SHA="$(COMMIT_SHA)" -f debug.Dockerfile .
